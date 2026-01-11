@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>安心睡觉</title>
+<meta name="theme-color" content="#0b0f14">
+<style>
+  body{
+    margin:0;
+    background:#0b0f14;
+    color:#f2f5f8;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    min-height:100vh;
+  }
+  .box{
+    width:90%;
+    max-width:560px;
+    background:rgba(255,255,255,.06);
+    border-radius:24px;
+    padding:24px;
+    box-shadow:0 20px 50px rgba(0,0,0,.45);
+  }
+  h1{
+    text-align:center;
+    margin:0 0 18px;
+    font-size:38px;
+    font-weight:900;
+    letter-spacing:.5px;
+  }
+  .btn{
+    width:100%;
+    height:110px;
+    margin-bottom:16px;
+    font-size:30px;
+    font-weight:950;
+    border:none;
+    border-radius:22px;
+    background:rgba(255,255,255,.10);
+    color:#fff;
+    cursor:pointer;
+  }
+  .btn:active{transform:scale(.99)}
+  .row{
+    display:flex;
+    gap:12px;
+    align-items:center;
+    margin:10px 2px 0;
+  }
+  .label{
+    font-size:16px;
+    color:#aeb8c2;
+    min-width:54px;
+  }
+  input[type="range"]{
+    width:100%;
+    height:30px;
+  }
+  .status{
+    text-align:center;
+    color:#aeb8c2;
+    font-size:17px;
+    min-height:26px;
+    margin-top:8px;
+  }
+
+  /* 下拉展开区 */
+  .dropdown{
+    margin-top:-6px;
+    margin-bottom:16px;
+    padding:12px;
+    border-radius:18px;
+    background:rgba(255,255,255,.05);
+    border:1px solid rgba(255,255,255,.10);
+    display:none;
+  }
+  .dropdown.show{display:block;}
+  .subbtn{
+    width:100%;
+    height:78px;
+    margin:10px 0 0;
+    font-size:24px;
+    font-weight:900;
+    border:none;
+    border-radius:18px;
+    background:rgba(255,255,255,.10);
+    color:#fff;
+    cursor:pointer;
+  }
+  .subbtn:active{transform:scale(.99)}
+  .tiny{
+    font-size:13px;
+    color:rgba(255,255,255,.55);
+    line-height:1.5;
+    margin-top:10px;
+    text-align:center;
+  }
+</style>
+</head>
+<body>
+
+<div class="box">
+  <h1>安心睡觉</h1>
+
+  <button class="btn" id="nightBtn">🌧 夜晚好梦</button>
+  <button class="btn" id="napBtn">☀️ 白天小憩</button>
+
+  <button class="btn" id="meditBtn">🧘 每日冥想</button>
+  <div class="dropdown" id="meditDrop">
+    <button class="subbtn" id="bowlBtn">🔔 颂钵冥想</button>
+    <button class="subbtn" id="forestBtn">🌲 森林冥想</button>
+    <div class="tiny">冥想默认 30 分钟，到点前 60 秒自然变小后停止</div>
+  </div>
+
+  <div class="row">
+    <div class="label">音量</div>
+    <input id="vol" type="range" min="0" max="100" step="1">
+  </div>
+
+  <div class="status" id="status">点一下开始，再点停止</div>
+</div>
+
+<script>
+  // ========== 配置 ==========
+  const PATH = {
+    night:  "sounds/thunder.mp3",
+    nap:    "sounds/light.mp3",
+    bowl:   "sounds/bowl.mp3",
+    forest: "sounds/forest.mp3",
+  };
+
+  const DURATION_MIN = {
+    night: 30,
+    nap: 20,
+    medit: 30,
+  };
+
+  const FADE_OUT_SEC = 60; // 最后 60 秒渐弱
+
+  // ========== 状态 ==========
+  let audio = null;
+  let stopTimer = null;
+  let fadeTimer = null;
+  let fadeStarted = false;
+  let currentKey = null;
+
+  const statusEl = document.getElementById("status");
+  const nightBtn = document.getElementById("nightBtn");
+  const napBtn   = document.getElementById("napBtn");
+  const meditBtn = document.getElementById("meditBtn");
+  const meditDrop= document.getElementById("meditDrop");
+  const bowlBtn  = document.getElementById("bowlBtn");
+  const forestBtn= document.getElementById("forestBtn");
+  const volEl    = document.getElementById("vol");
+
+  // ========== 音量记忆 ==========
+  function loadVolume(){
+    try{
+      const v = localStorage.getItem("sleep_volume");
+      const n = v===null ? 85 : Math.max(0, Math.min(100, parseInt(v,10)));
+      return isNaN(n) ? 85 : n;
+    }catch(e){ return 85; }
+  }
+  function saveVolume(v){
+    try{ localStorage.setItem("sleep_volume", String(v)); }catch(e){}
+  }
+  function volume01(){
+    return (parseInt(volEl.value,10) || 0) / 100;
+  }
+
+  // 初始化滑条
+  volEl.value = loadVolume();
+  volEl.addEventListener("input", ()=>{
+    saveVolume(volEl.value);
+    if(audio) audio.volume = volume01();
+  });
+
+  // ========== 公共函数 ==========
+  function setStatus(msg){ statusEl.textContent = msg || ""; }
+
+  function clearTimers(){
+    if(stopTimer){ clearTimeout(stopTimer); stopTimer=null; }
+    if(fadeTimer){ clearInterval(fadeTimer); fadeTimer=null; }
+    fadeStarted = false;
+  }
+
+  function stopSound(msg="已停止"){
+    clearTimers();
+    if(audio){
+      try{ audio.pause(); audio.currentTime=0; }catch(e){}
+      audio=null;
+    }
+    currentKey = null;
+    // 恢复按钮文案
+    nightBtn.textContent = "🌧 夜晚好梦";
+    napBtn.textContent   = "☀️ 白天小憩";
+    meditBtn.textContent = "🧘 每日冥想";
+    bowlBtn.textContent  = "🔔 颂钵冥想";
+    forestBtn.textContent= "🌲 森林冥想";
+    setStatus(msg);
+  }
+
+  function startFadeOut(){
+    if(!audio || fadeStarted) return;
+    fadeStarted = true;
+
+    const steps = 60; // 60步很平滑
+    const intervalMs = Math.max(150, Math.floor((FADE_OUT_SEC*1000)/steps));
+    const startVol = audio.volume;
+    let i = 0;
+
+    fadeTimer = setInterval(()=>{
+      if(!audio){ clearInterval(fadeTimer); fadeTimer=null; return; }
+      i += 1;
+      const v = startVol * (1 - i/steps);
+      audio.volume = Math.max(0, v);
+      if(i >= steps){
+        clearInterval(fadeTimer); fadeTimer=null;
+        stopSound("已停止");
+      }
+    }, intervalMs);
+  }
+
+  function play(key, minutes, label){
+    // 如果已经在播，任何播放键 = 停止（符合老人直觉）
+    if(audio){ stopSound("已停止"); return; }
+
+    clearTimers();
+    currentKey = key;
+
+    audio = new Audio(PATH[key]);
+    audio.loop = true;
+    audio.preload = "auto";
+    audio.volume = volume01();
+
+    audio.play().then(()=>{
+      // 更新按钮文字为“停止”（更明确）
+      if(key==="night") nightBtn.textContent="停止";
+      else if(key==="nap") napBtn.textContent="停止";
+      else if(key==="bowl") bowlBtn.textContent="停止";
+      else if(key==="forest") forestBtn.textContent="停止";
+
+      // 状态提示
+      setStatus(`${label}…（${minutes} 分钟后自动渐弱停止）`);
+
+      // 定时：先在结束前 60 秒触发渐弱
+      const totalMs = minutes*60*1000;
+      const fadeAt = Math.max(5_000, totalMs - FADE_OUT_SEC*1000);
+
+      stopTimer = setTimeout(()=>{ startFadeOut(); }, fadeAt);
+
+    }).catch(()=>{
+      stopSound("无法播放：请检查 sounds/ 里的文件名是否正确");
+    });
+  }
+
+  // ========== 交互 ==========
+  nightBtn.addEventListener("click", ()=> play("night", DURATION_MIN.night, "夜晚好梦"));
+  napBtn.addEventListener("click", ()=> play("nap", DURATION_MIN.nap, "白天小憩"));
+
+  // 冥想：点击展开/收起（不跳页）
+  meditBtn.addEventListener("click", ()=>{
+    meditDrop.classList.toggle("show");
+    // 如果有人播着，再点“每日冥想”也可以当作停止（你要的话）
+    // 但这里我们不做停止，避免误触；停止仍然靠“再点同一个内容按钮”
+  });
+
+  bowlBtn.addEventListener("click", ()=> play("bowl", DURATION_MIN.medit, "颂钵冥想"));
+  forestBtn.addEventListener("click", ()=> play("forest", DURATION_MIN.medit, "森林冥想"));
+
+  // 防止切到别的标签页后计时不一致：回来时如果快结束，仍能继续渐弱（简化处理：不做复杂校准）
+</script>
+
+</body>
+</html>
