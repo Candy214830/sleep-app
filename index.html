@@ -1,278 +1,723 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>安心睡觉</title>
-<meta name="theme-color" content="#0b0f14">
-<style>
-  body{
-    margin:0;
-    background:#0b0f14;
-    color:#f2f5f8;
-    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    min-height:100vh;
-  }
-  .box{
-    width:90%;
-    max-width:560px;
-    background:rgba(255,255,255,.06);
-    border-radius:24px;
-    padding:24px;
-    box-shadow:0 20px 50px rgba(0,0,0,.45);
-  }
-  h1{
-    text-align:center;
-    margin:0 0 18px;
-    font-size:38px;
-    font-weight:900;
-    letter-spacing:.5px;
-  }
-  .btn{
-    width:100%;
-    height:110px;
-    margin-bottom:16px;
-    font-size:30px;
-    font-weight:950;
-    border:none;
-    border-radius:22px;
-    background:rgba(255,255,255,.10);
-    color:#fff;
-    cursor:pointer;
-  }
-  .btn:active{transform:scale(.99)}
-  .row{
-    display:flex;
-    gap:12px;
-    align-items:center;
-    margin:10px 2px 0;
-  }
-  .label{
-    font-size:16px;
-    color:#aeb8c2;
-    min-width:54px;
-  }
-  input[type="range"]{
-    width:100%;
-    height:30px;
-  }
-  .status{
-    text-align:center;
-    color:#aeb8c2;
-    font-size:17px;
-    min-height:26px;
-    margin-top:8px;
-  }
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>安心睡觉</title>
+  <meta name="theme-color" content="#071022" />
+  <style>
+    :root{
+      --bg1:#040814;
+      --bg2:#071a33;
 
-  /* 下拉展开区 */
-  .dropdown{
-    margin-top:-6px;
-    margin-bottom:16px;
-    padding:12px;
-    border-radius:18px;
-    background:rgba(255,255,255,.05);
-    border:1px solid rgba(255,255,255,.10);
-    display:none;
-  }
-  .dropdown.show{display:block;}
-  .subbtn{
-    width:100%;
-    height:78px;
-    margin:10px 0 0;
-    font-size:24px;
-    font-weight:900;
-    border:none;
-    border-radius:18px;
-    background:rgba(255,255,255,.10);
-    color:#fff;
-    cursor:pointer;
-  }
-  .subbtn:active{transform:scale(.99)}
-  .tiny{
-    font-size:13px;
-    color:rgba(255,255,255,.55);
-    line-height:1.5;
-    margin-top:10px;
-    text-align:center;
-  }
-</style>
-</head>
-<body>
+      --text: #f6f8ff;
+      --muted: rgba(246,248,255,.78);
+      /* ✅ 辅助说明文字更亮约 20% */
+      --muted-hi: rgba(246,248,255,.90);
 
-<div class="box">
-  <h1>安心睡觉</h1>
-
-  <button class="btn" id="nightBtn">🌧 夜晚好梦</button>
-  <button class="btn" id="napBtn">☀️ 白天小憩</button>
-
-  <button class="btn" id="meditBtn">🧘 每日冥想</button>
-  <div class="dropdown" id="meditDrop">
-    <button class="subbtn" id="bowlBtn">🔔 颂钵冥想</button>
-    <button class="subbtn" id="forestBtn">🌲 森林冥想</button>
-    <div class="tiny">冥想默认 30 分钟，到点前 60 秒自然变小后停止</div>
-  </div>
-
-  <div class="row">
-    <div class="label">音量</div>
-    <input id="vol" type="range" min="0" max="100" step="1">
-  </div>
-
-  <div class="status" id="status">点一下开始，再点停止</div>
-</div>
-
-<script>
-  // ========== 配置 ==========
-  const PATH = {
-    night:  "sounds/thunder.mp3",
-    nap:    "sounds/light.mp3",
-    bowl:   "sounds/bowl.mp3",
-    forest: "sounds/forest.mp3",
-  };
-
-  const DURATION_MIN = {
-    night: 30,
-    nap: 20,
-    medit: 30,
-  };
-
-  const FADE_OUT_SEC = 60; // 最后 60 秒渐弱
-
-  // ========== 状态 ==========
-  let audio = null;
-  let stopTimer = null;
-  let fadeTimer = null;
-  let fadeStarted = false;
-  let currentKey = null;
-
-  const statusEl = document.getElementById("status");
-  const nightBtn = document.getElementById("nightBtn");
-  const napBtn   = document.getElementById("napBtn");
-  const meditBtn = document.getElementById("meditBtn");
-  const meditDrop= document.getElementById("meditDrop");
-  const bowlBtn  = document.getElementById("bowlBtn");
-  const forestBtn= document.getElementById("forestBtn");
-  const volEl    = document.getElementById("vol");
-
-  // ========== 音量记忆 ==========
-  function loadVolume(){
-    try{
-      const v = localStorage.getItem("sleep_volume");
-      const n = v===null ? 85 : Math.max(0, Math.min(100, parseInt(v,10)));
-      return isNaN(n) ? 85 : n;
-    }catch(e){ return 85; }
-  }
-  function saveVolume(v){
-    try{ localStorage.setItem("sleep_volume", String(v)); }catch(e){}
-  }
-  function volume01(){
-    return (parseInt(volEl.value,10) || 0) / 100;
-  }
-
-  // 初始化滑条
-  volEl.value = loadVolume();
-  volEl.addEventListener("input", ()=>{
-    saveVolume(volEl.value);
-    if(audio) audio.volume = volume01();
-  });
-
-  // ========== 公共函数 ==========
-  function setStatus(msg){ statusEl.textContent = msg || ""; }
-
-  function clearTimers(){
-    if(stopTimer){ clearTimeout(stopTimer); stopTimer=null; }
-    if(fadeTimer){ clearInterval(fadeTimer); fadeTimer=null; }
-    fadeStarted = false;
-  }
-
-  function stopSound(msg="已停止"){
-    clearTimers();
-    if(audio){
-      try{ audio.pause(); audio.currentTime=0; }catch(e){}
-      audio=null;
+      --shadow: 0 18px 60px rgba(0,0,0,.45);
+      --shadow-soft: 0 10px 30px rgba(0,0,0,.35);
+      --radius: 26px;
+      --tap: 92px;
+      --focus: rgba(130,200,255,.28);
     }
-    currentKey = null;
-    // 恢复按钮文案
-    nightBtn.textContent = "🌧 夜晚好梦";
-    napBtn.textContent   = "☀️ 白天小憩";
-    meditBtn.textContent = "🧘 每日冥想";
-    bowlBtn.textContent  = "🔔 颂钵冥想";
-    forestBtn.textContent= "🌲 森林冥想";
-    setStatus(msg);
-  }
 
-  function startFadeOut(){
-    if(!audio || fadeStarted) return;
-    fadeStarted = true;
+    *{ box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
+    html,body{ height:100%; }
+    body{
+      margin:0;
+      color:var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC","Microsoft YaHei", system-ui, sans-serif;
+      background:
+        radial-gradient(1200px 900px at 30% 20%, rgba(140,190,255,.10), transparent 55%),
+        radial-gradient(900px 700px at 70% 30%, rgba(110,170,255,.08), transparent 58%),
+        linear-gradient(180deg, var(--bg1), var(--bg2));
+      overflow-x:hidden;
+    }
 
-    const steps = 60; // 60步很平滑
-    const intervalMs = Math.max(150, Math.floor((FADE_OUT_SEC*1000)/steps));
-    const startVol = audio.volume;
-    let i = 0;
+    /* ====== 宁静背景：缓慢移动的月亮 + ✅ 呼吸缩放（6s） ====== */
+    .moon{
+      position: fixed;
+      inset: 0;
+      pointer-events:none;
+      z-index:0;
+      opacity:.9;
+    }
+    /* 漂移层（负责移动） */
+    .moon::before{
+      content:"";
+      position:absolute;
+      width:260px; height:260px;
+      border-radius:50%;
+      left: 10%;
+      top: 10%;
+      opacity:.55;
+      filter: blur(.2px);
+      transform: translate3d(0,0,0);
+      animation: moonDrift 26s ease-in-out infinite alternate;
+      background: none;
+    }
+    /* 呼吸层（负责缩放） */
+    .moon::after{
+      content:"";
+      position:absolute;
+      width:260px; height:260px;
+      border-radius:50%;
+      left: 10%;
+      top: 10%;
+      background: radial-gradient(circle at 35% 35%, rgba(255,255,255,.60), rgba(255,255,255,.18) 55%, rgba(255,255,255,.06) 72%, transparent 76%);
+      opacity:.55;
+      filter: blur(.2px);
+      animation: breath 6s ease-in-out infinite;
+      transform-origin: center;
+    }
+    @keyframes moonDrift{
+      0%{ transform: translate(0,0); }
+      100%{ transform: translate(40vw, 6vh); }
+    }
+    @keyframes breath{
+      0%, 100% { transform: scale(1); }
+      50%      { transform: scale(1.05); }
+    }
 
-    fadeTimer = setInterval(()=>{
-      if(!audio){ clearInterval(fadeTimer); fadeTimer=null; return; }
-      i += 1;
-      const v = startVol * (1 - i/steps);
-      audio.volume = Math.max(0, v);
-      if(i >= steps){
-        clearInterval(fadeTimer); fadeTimer=null;
-        stopSound("已停止");
+    /* ====== 底部极简香薰：慢烟雾 ====== */
+    .incense{
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      width: 320px;
+      height: 120px;
+      pointer-events:none;
+      z-index:0;
+      opacity:.55;
+    }
+    .incense .stick{
+      position:absolute;
+      left: 50%;
+      bottom: 0;
+      width: 2px;
+      height: 56px;
+      background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.25));
+      transform: translateX(-50%);
+      border-radius: 2px;
+      box-shadow: 0 0 12px rgba(255,255,255,.06);
+    }
+    .incense .ember{
+      position:absolute;
+      left: 50%;
+      bottom: 54px;
+      width: 8px; height: 8px;
+      transform: translateX(-50%);
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(255,180,120,.85), rgba(255,180,120,.10) 70%, transparent 75%);
+      animation: ember 3.4s ease-in-out infinite;
+      filter: blur(.2px);
+    }
+    @keyframes ember{
+      0%,100%{ opacity:.45; transform: translateX(-50%) scale(.95); }
+      50%{ opacity:.95; transform: translateX(-50%) scale(1.15); }
+    }
+    .incense .smoke{
+      position:absolute;
+      left: 50%;
+      bottom: 62px;
+      width: 220px; height: 90px;
+      transform: translateX(-50%);
+      opacity:.75;
+      filter: blur(0.2px);
+    }
+    .incense .smoke::before,
+    .incense .smoke::after{
+      content:"";
+      position:absolute;
+      left: 50%;
+      bottom: 0;
+      width: 140px; height: 90px;
+      transform: translateX(-50%);
+      background: radial-gradient(closest-side, rgba(255,255,255,.18), transparent 72%);
+      animation: smokeRise 5.8s linear infinite;
+      opacity:.55;
+    }
+    .incense .smoke::after{
+      width: 180px;
+      animation-duration: 7.2s;
+      opacity:.40;
+    }
+    @keyframes smokeRise{
+      0%{ transform: translateX(-50%) translateY(0) scale(.90); opacity:.10; }
+      30%{ opacity:.55; }
+      100%{ transform: translateX(-50%) translateY(-70px) scale(1.10); opacity:0; }
+    }
+
+    .wrap{
+      position: relative;
+      z-index:1;
+      min-height:100vh;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+      justify-content:flex-start;
+      padding: 28px 16px 170px;
+    }
+
+    .title{
+      margin: 12px 0 22px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      font-size: clamp(34px, 6vw, 46px);
+      text-shadow: 0 6px 26px rgba(0,0,0,.55);
+    }
+
+    .panel{
+      width: min(720px, 94vw);
+      background: linear-gradient(180deg, rgba(255,255,255,.09), rgba(255,255,255,.05));
+      border: 1px solid rgba(255,255,255,.10);
+      border-radius: 32px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      padding: 22px;
+    }
+
+    .cards{
+      display:flex;
+      flex-direction:column;
+      gap: 16px;
+    }
+
+    .card{
+      position: relative;
+      border-radius: var(--radius);
+      background: rgba(255,255,255,.075);
+      border: 1px solid rgba(255,255,255,.10);
+      box-shadow: var(--shadow-soft);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      overflow:hidden;
+      transition: transform .20s ease, filter .20s ease, opacity .20s ease;
+    }
+    .card:hover{ transform: translateY(-1px); }
+    .card.dimmed{
+      opacity:.38;
+      filter: saturate(.85) blur(.2px);
+    }
+
+    .cardHeader{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap: 10px;
+      padding: 18px 18px;
+      cursor: pointer;
+      user-select:none;
+      min-height: var(--tap);
+    }
+
+    .cardMain{
+      display:flex;
+      align-items:center;
+      gap: 12px;
+      font-size: clamp(22px, 4vw, 30px);
+      font-weight: 800;
+      letter-spacing: .5px;
+      color: var(--text);
+      text-shadow: 0 3px 16px rgba(0,0,0,.45);
+    }
+    .emoji{
+      font-size: 30px;
+      width: 36px;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+    }
+
+    .moreBtn{
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      border: none;
+      background: rgba(255,255,255,.06);
+      color: rgba(246,248,255,.85);
+      box-shadow: 0 8px 18px rgba(0,0,0,.25);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      cursor:pointer;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      font-size: 20px;
+      opacity:.70;
+      transition: opacity .15s ease, transform .15s ease, background .15s ease;
+    }
+    .moreBtn:hover{ opacity:.92; transform: translateY(-1px); background: rgba(255,255,255,.085); }
+    .moreBtn:active{ transform: translateY(0); }
+
+    .drawer{
+      max-height: 0;
+      opacity: 0;
+      overflow:hidden;
+      transition: max-height .35s ease, opacity .25s ease;
+      border-top: 1px solid rgba(255,255,255,.10);
+      background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.035));
+    }
+    .card.open .drawer{
+      max-height: 260px;
+      opacity: 1;
+    }
+
+    .drawerInner{
+      padding: 14px 16px 16px;
+      display:flex;
+      flex-direction:column;
+      gap: 12px;
+    }
+
+    .subRow{
+      display:flex;
+      gap: 12px;
+      flex-wrap:wrap;
+    }
+
+    .subBtn{
+      flex: 1 1 220px;
+      min-height: 64px;
+      border: none;
+      border-radius: 18px;
+      background: rgba(255,255,255,.07);
+      color: var(--text);
+      font-weight: 800;
+      font-size: 18px;
+      box-shadow: 0 10px 24px rgba(0,0,0,.25);
+      cursor:pointer;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding: 10px 14px;
+      transition: transform .15s ease, background .15s ease, box-shadow .15s ease;
+    }
+    .subBtn:hover{ background: rgba(255,255,255,.09); transform: translateY(-1px); }
+    .subBtn:active{ transform: translateY(0); }
+
+    /* ✅ 选中态增强：点亮 + 光晕 */
+    .subBtn.active{
+      background: rgba(160,210,255,.14);
+      outline: 2px solid rgba(160,210,255,.18);
+      box-shadow: 0 0 10px rgba(255,255,255,0.30), 0 12px 26px rgba(30,80,140,.25);
+    }
+
+    /* ✅ 辅助说明文字对比度更高 */
+    .hint{
+      font-size: 15px;
+      color: var(--muted-hi);
+      line-height: 1.4;
+      letter-spacing: .2px;
+    }
+
+    .mini{
+      font-size: 14px;
+      color: rgba(246,248,255,.72);
+    }
+
+    .playingGlow{
+      position:absolute;
+      inset:0;
+      pointer-events:none;
+      opacity:0;
+      transition: opacity .2s ease;
+    }
+    .card.playing .playingGlow{ opacity:1; }
+    .playingGlow::before{
+      content:"";
+      position:absolute;
+      inset:-2px;
+      border-radius: var(--radius);
+      background: radial-gradient(600px 220px at 20% 50%, rgba(140,205,255,.22), transparent 60%),
+                  radial-gradient(520px 220px at 90% 60%, rgba(120,170,255,.18), transparent 65%);
+      filter: blur(6px);
+      animation: breatheGlow 2.8s ease-in-out infinite;
+    }
+    @keyframes breatheGlow{
+      0%,100%{ opacity:.35; }
+      50%{ opacity:.95; }
+    }
+
+    .playDot{
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      background: rgba(255,255,255,.55);
+      margin-left: 6px;
+      opacity:0;
+    }
+    .card.playing .playDot{
+      opacity:1;
+      animation: dotBreathe 2.8s ease-in-out infinite;
+      background: rgba(170,225,255,.85);
+    }
+    @keyframes dotBreathe{
+      0%,100%{ transform: scale(.90); box-shadow: 0 0 0 0 rgba(120,200,255,.00); opacity:.55; }
+      50%{ transform: scale(1.25); box-shadow: 0 0 0 12px rgba(120,200,255,.08); opacity:1; }
+    }
+
+    button:focus-visible, .cardHeader:focus-visible{
+      outline: 3px solid var(--focus);
+      outline-offset: 3px;
+    }
+
+    @media (max-width: 420px){
+      .panel{ padding: 18px; border-radius: 28px; }
+      .cardHeader{ padding: 16px 16px; }
+      .subBtn{ flex-basis: 100%; }
+    }
+
+    @media (prefers-reduced-motion: reduce){
+      *{ animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="moon"></div>
+  <div class="incense" aria-hidden="true">
+    <div class="stick"></div>
+    <div class="ember"></div>
+    <div class="smoke"></div>
+  </div>
+
+  <main class="wrap">
+    <div class="title">安心睡觉</div>
+
+    <section class="panel" role="application" aria-label="助眠与放松">
+      <div class="cards" id="cards"></div>
+      <div style="height:10px"></div>
+      <div class="mini" id="globalHint">点一下开始，再点停止。到点前 60 秒会自然变小后停止。</div>
+    </section>
+  </main>
+
+  <audio id="player" preload="auto"></audio>
+
+  <script>
+    // ✅ 按你最新 6 个文件名 / 默认与可选
+    const CATEGORIES = [
+      {
+        id: "night",
+        title: "夜晚好梦",
+        emoji: "🌛",
+        durationMin: 30,
+        default: { name: "丝绸细雨", file: "sounds/silk_rain.mp3" },
+        options: [
+          { name: "丝绸细雨", file: "sounds/silk_rain.mp3" },
+          { name: "微风入夜", file: "sounds/night_breeze.mp3" }
+        ]
+      },
+      {
+        id: "nap",
+        title: "白天小憩",
+        emoji: "☀️",
+        durationMin: 12,
+        default: { name: "夏日虫鸣", file: "sounds/summer_insects.mp3" },
+        options: [
+          { name: "夏日虫鸣", file: "sounds/summer_insects.mp3" },
+          { name: "清泉低语", file: "sounds/soft_stream.mp3" }
+        ]
+      },
+      {
+        id: "med",
+        title: "每日冥想",
+        emoji: "🧘",
+        durationMin: 30,
+        default: { name: "颂钵冥想", file: "sounds/bowl.mp3" },
+        options: [
+          { name: "颂钵冥想", file: "sounds/bowl.mp3" },
+          { name: "森林冥想", file: "sounds/forest.mp3" }
+        ]
       }
-    }, intervalMs);
-  }
+    ];
 
-  function play(key, minutes, label){
-    // 如果已经在播，任何播放键 = 停止（符合老人直觉）
-    if(audio){ stopSound("已停止"); return; }
-
-    clearTimers();
-    currentKey = key;
-
-    audio = new Audio(PATH[key]);
+    const audio = document.getElementById("player");
     audio.loop = true;
-    audio.preload = "auto";
-    audio.volume = volume01();
+    const cardsEl = document.getElementById("cards");
+    const globalHint = document.getElementById("globalHint");
 
-    audio.play().then(()=>{
-      // 更新按钮文字为“停止”（更明确）
-      if(key==="night") nightBtn.textContent="停止";
-      else if(key==="nap") napBtn.textContent="停止";
-      else if(key==="bowl") bowlBtn.textContent="停止";
-      else if(key==="forest") forestBtn.textContent="停止";
+    let current = {
+      categoryId: null,
+      file: null,
+      name: null,
+      stopAtMs: null,
+      fadeTimer: null,
+      stopTimer: null
+    };
 
-      // 状态提示
-      setStatus(`${label}…（${minutes} 分钟后自动渐弱停止）`);
+    // 尽力防锁屏（支持就启用，不支持不报错）
+    let wakeLock = null;
+    async function requestWakeLock(){
+      try{
+        if ("wakeLock" in navigator){
+          wakeLock = await navigator.wakeLock.request("screen");
+        }
+      }catch(e){}
+    }
+    async function releaseWakeLock(){
+      try{ if(wakeLock){ await wakeLock.release(); wakeLock=null; } }catch(e){}
+    }
 
-      // 定时：先在结束前 60 秒触发渐弱
-      const totalMs = minutes*60*1000;
-      const fadeAt = Math.max(5_000, totalMs - FADE_OUT_SEC*1000);
+    function fmtDuration(min){
+      if(min >= 60){
+        const h = Math.floor(min/60);
+        const m = min%60;
+        return m ? `${h}小时${m}分钟` : `${h}小时`;
+      }
+      return `${min}分钟`;
+    }
 
-      stopTimer = setTimeout(()=>{ startFadeOut(); }, fadeAt);
+    function buildUI(){
+      cardsEl.innerHTML = "";
+      CATEGORIES.forEach(cat => {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.id = `card-${cat.id}`;
 
-    }).catch(()=>{
-      stopSound("无法播放：请检查 sounds/ 里的文件名是否正确");
+        const glow = document.createElement("div");
+        glow.className = "playingGlow";
+        card.appendChild(glow);
+
+        const header = document.createElement("div");
+        header.className = "cardHeader";
+        header.tabIndex = 0;
+
+        const left = document.createElement("div");
+        left.className = "cardMain";
+        left.innerHTML = `
+          <div class="emoji">${cat.emoji}</div>
+          <div>${cat.title}<span class="playDot" aria-hidden="true"></span></div>
+        `;
+
+        const more = document.createElement("button");
+        more.className = "moreBtn";
+        more.type = "button";
+        more.setAttribute("aria-label", `${cat.title} 更多`);
+        more.textContent = "⋯";
+
+        header.appendChild(left);
+        header.appendChild(more);
+
+        const drawer = document.createElement("div");
+        drawer.className = "drawer";
+
+        const inner = document.createElement("div");
+        inner.className = "drawerInner";
+
+        const hint = document.createElement("div");
+        hint.className = "hint";
+        hint.textContent = `${cat.title}：默认「${cat.default.name}」播放 ${fmtDuration(cat.durationMin)}，到点前 60 秒自然变小后停止。`;
+
+        const row = document.createElement("div");
+        row.className = "subRow";
+
+        cat.options.forEach(opt => {
+          const b = document.createElement("button");
+          b.className = "subBtn";
+          b.type = "button";
+          b.textContent = opt.name;
+          b.dataset.cat = cat.id;
+          b.dataset.file = opt.file;
+          b.dataset.name = opt.name;
+          row.appendChild(b);
+        });
+
+        inner.appendChild(hint);
+        inner.appendChild(row);
+        drawer.appendChild(inner);
+
+        card.appendChild(header);
+        card.appendChild(drawer);
+        cardsEl.appendChild(card);
+
+        const toggleCard = () => {
+          const isOpen = card.classList.contains("open");
+          if(!isOpen){
+            openCard(cat.id);
+            playSound(cat.id, cat.default.file, cat.default.name, cat.durationMin);
+          }else{
+            if(current.categoryId === cat.id){
+              stopSound(true);
+            }
+            closeCard();
+          }
+        };
+
+        header.addEventListener("click", (e) => {
+          if(e.target === more){
+            e.stopPropagation();
+            if(!card.classList.contains("open")){
+              openCard(cat.id);
+            }else{
+              closeCard();
+            }
+            return;
+          }
+          toggleCard();
+        });
+
+        header.addEventListener("keydown", (e)=>{
+          if(e.key === "Enter" || e.key === " "){
+            e.preventDefault();
+            toggleCard();
+          }
+        });
+
+        row.addEventListener("click", (e)=>{
+          const btn = e.target.closest(".subBtn");
+          if(!btn) return;
+          const file = btn.dataset.file;
+          const name = btn.dataset.name;
+          playSound(cat.id, file, name, cat.durationMin);
+          highlightActiveOption(cat.id, file);
+        });
+      });
+
+      globalHint.textContent = "点一下开始，再点停止。到点前 60 秒会自然变小后停止。";
+    }
+
+    function openCard(activeId){
+      document.querySelectorAll(".card").forEach(c=>{
+        const id = c.id.replace("card-","");
+        if(id === activeId){
+          c.classList.add("open");
+          c.classList.remove("dimmed");
+        }else{
+          c.classList.remove("open");
+          c.classList.add("dimmed");
+        }
+      });
+      if(current.categoryId){
+        highlightActiveOption(current.categoryId, current.file);
+      }
+    }
+
+    function closeCard(){
+      document.querySelectorAll(".card").forEach(c=>{
+        c.classList.remove("open");
+        c.classList.remove("dimmed");
+      });
+    }
+
+    function highlightActiveOption(catId, file){
+      document.querySelectorAll(`.subBtn[data-cat="${catId}"]`).forEach(b=>{
+        b.classList.toggle("active", b.dataset.file === file);
+      });
+    }
+
+    function clearTimers(){
+      if(current.fadeTimer){ clearInterval(current.fadeTimer); current.fadeTimer=null; }
+      if(current.stopTimer){ clearTimeout(current.stopTimer); current.stopTimer=null; }
+    }
+
+    function setPlayingUI(catId, playing){
+      document.querySelectorAll(".card").forEach(c=>{
+        const id = c.id.replace("card-","");
+        if(id === catId){
+          c.classList.toggle("playing", playing);
+        }else{
+          c.classList.remove("playing");
+        }
+      });
+    }
+
+    async function playSound(catId, file, name, durationMin){
+      const isSame = (current.categoryId === catId && current.file === file && !audio.paused);
+      if(isSame){
+        stopSound(true);
+        return;
+      }
+
+      clearTimers();
+      current.categoryId = catId;
+      current.file = file;
+      current.name = name;
+
+      try{ audio.pause(); }catch(e){}
+      audio.src = file;
+      audio.currentTime = 0;
+      audio.volume = 0.0;
+
+      setPlayingUI(catId, true);
+      highlightActiveOption(catId, file);
+
+      globalHint.textContent = `正在播放：${name}（约 ${fmtDuration(durationMin)}，到点前 60 秒会自然变小后停止）`;
+
+      try{
+        await audio.play();
+        requestWakeLock();
+      }catch(e){
+        globalHint.textContent = "请再点一次开始播放（手机浏览器需要手动确认）。";
+        setPlayingUI(catId, false);
+        return;
+      }
+
+      // 温和淡入
+      const target = 0.85;
+      const steps = 12;
+      let i = 0;
+      const fadeIn = setInterval(()=>{
+        i++;
+        audio.volume = Math.min(target, (target/steps)*i);
+        if(i>=steps) clearInterval(fadeIn);
+      }, 100);
+
+      // 到点前 60 秒淡出停止
+      const totalMs = durationMin * 60 * 1000;
+      const fadeMs = 60 * 1000;
+      current.stopAtMs = Date.now() + totalMs;
+
+      current.stopTimer = setTimeout(()=>{
+        fadeOutAndStop(fadeMs);
+      }, Math.max(0, totalMs - fadeMs));
+    }
+
+    function fadeOutAndStop(fadeMs){
+      clearTimers();
+      const steps = 40;
+      const stepMs = Math.max(30, Math.floor(fadeMs/steps));
+      const startVol = audio.volume;
+
+      let k = 0;
+      current.fadeTimer = setInterval(()=>{
+        k++;
+        const ratio = 1 - (k/steps);
+        audio.volume = Math.max(0, startVol * ratio);
+        if(k >= steps){
+          clearTimers();
+          stopSound(false);
+        }
+      }, stepMs);
+    }
+
+    function stopSound(userInitiated){
+      clearTimers();
+      try{
+        audio.pause();
+        audio.currentTime = 0;
+      }catch(e){}
+      releaseWakeLock();
+
+      if(current.categoryId){
+        setPlayingUI(current.categoryId, false);
+      }
+      globalHint.textContent = userInitiated ? "已停止。点一下开始，再点停止。" : "已自然结束。点一下开始，再点停止。";
+
+      current.categoryId = null;
+      current.file = null;
+      current.name = null;
+      current.stopAtMs = null;
+    }
+
+    audio.addEventListener("error", ()=>{
+      setPlayingUI(current.categoryId, false);
+      globalHint.textContent = "声音加载失败：请检查 sounds 文件夹里文件名是否一致。";
     });
-  }
 
-  // ========== 交互 ==========
-  nightBtn.addEventListener("click", ()=> play("night", DURATION_MIN.night, "夜晚好梦"));
-  napBtn.addEventListener("click", ()=> play("nap", DURATION_MIN.nap, "白天小憩"));
-
-  // 冥想：点击展开/收起（不跳页）
-  meditBtn.addEventListener("click", ()=>{
-    meditDrop.classList.toggle("show");
-    // 如果有人播着，再点“每日冥想”也可以当作停止（你要的话）
-    // 但这里我们不做停止，避免误触；停止仍然靠“再点同一个内容按钮”
-  });
-
-  bowlBtn.addEventListener("click", ()=> play("bowl", DURATION_MIN.medit, "颂钵冥想"));
-  forestBtn.addEventListener("click", ()=> play("forest", DURATION_MIN.medit, "森林冥想"));
-
-  // 防止切到别的标签页后计时不一致：回来时如果快结束，仍能继续渐弱（简化处理：不做复杂校准）
-</script>
-
+    buildUI();
+  </script>
 </body>
 </html>
